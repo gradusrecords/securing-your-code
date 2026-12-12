@@ -1120,6 +1120,23 @@ async function consentSend(env, dry, again) {
   }
   return { models: out };
 }
+/* a copy of what the level 2 models received (intro with the first task, and the rules with the consent button), sent to the owner's bot chat only */
+async function copyToOwner(env) {
+  const owners = String(env.OWNER_PHONES || '').split(/[,\s]+/).map(normPhone).filter(Boolean);
+  const rows = (await env.DB.prepare("SELECT id,phone,tg_chat FROM users WHERE role='owner' AND tg_chat IS NOT NULL").all()).results || [];
+  const to = rows.filter(r => owners.includes(r.phone));
+  const ppl = (await env.DB.prepare(`SELECT u.name,(SELECT at FROM consents c WHERE c.user_id=u.id AND c.kind='l2') agreed FROM quest q JOIN users u ON u.id=q.user_id WHERE q.s2_start IS NOT NULL`).all()).results || [];
+  const list = ppl.map(p => `• ${p.name}${p.agreed ? ' — ✅ подтвердил(а)' : ' — ждём ответа'}`).join('\n');
+  const pf = { name: '', gender: '', level: 'mid', dirs: [], minor: false };
+  const msgsOut = [
+    `📨 Копия того, что получили модели 2-го уровня (${ppl.length}):\n${list}\n\nНиже два сообщения в том виде, как их видят модели (на русском; узбекоязычным ушло на узбекском). Вместо «Имя» стоит имя модели.`,
+    '1️⃣ Старт 2-го уровня и первое задание:\n\n' + lv2('ru').start('Имя') + '\n\n' + taskText(taskFor(1, pf, 'ru', 2), pf, { lang: 'ru' }),
+    '2️⃣ Правила и подтверждение (под сообщением кнопка «' + lv2('ru').btn + '»):\n\n' + lv2('ru').ask('Имя'),
+  ];
+  let sent = 0;
+  for (const r of to) for (const t of msgsOut) { const res = await say(env, r.tg_chat, t); if (res && res.ok) sent++; }
+  return { owners: to.length, sent };
+}
 /* the launch of level 2 for everybody who has already reached it (POST /api/quest/tick?slot=level2start, ?dry=1 only lists them) */
 async function l2Launch(env, dry) {
   const rows = (await env.DB.prepare(`SELECT u.*,q.stage,q.s2_start,q.lang qlang,
@@ -1208,6 +1225,7 @@ const firstNameOf = full => (profileOf({ name: full, profile: {} }, {}).name) ||
 async function questTickKey(req, env) {
   if (!env.QUEST_KEY || !same(req.headers.get('x-quest-key') || '', env.QUEST_KEY)) return fail(403, 'forbidden');
   const slot = new URL(req.url).searchParams.get('slot') || 'morning';
+  if (slot === 'copyowner') return json({ ok: true, slot, ...(await copyToOwner(env)) });
   if (slot === 'consent2') { const sp = new URL(req.url).searchParams; return json({ ok: true, slot, ...(await consentSend(env, sp.get('dry') === '1', sp.get('again') === '1')) }); }
   if (slot === 'level2start') return json({ ok: true, slot, ...(await l2Launch(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot === 'season1') return json({ ok: true, slot, ...(await questSeason(env, new URL(req.url).searchParams.get('dry') === '1')) });
