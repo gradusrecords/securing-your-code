@@ -142,9 +142,13 @@ export function firstName(full) {
   if (!p.length) return '';
   if (p.length === 1) return p[0];
   let n = p[0];
-  if (/^[A-Za-z’'‘`-]+$/.test(p[0]) && /^[A-Za-z’'‘`-]+$/.test(p[1])) return p[0];   // Latin names are written "Name Surname"
+  const cap = w => w.charAt(0).toLocaleUpperCase() + w.slice(1);
+  if (/^[A-Za-z’'‘`-]+$/.test(p[0]) && /^[A-Za-z’'‘`-]+$/.test(p[1])) {   // Latin: usually "Name Surname", but the sheet also has "Uzbekova Margarita"
+    const lat = w => /(ov|ova|ev|eva|yev|yeva)$/i.test(w) || SHORT_SURNAMES.has(w.toLowerCase());
+    return cap(lat(p[0]) && !lat(p[1]) ? p[1] : p[0]);
+  }
   if (looksSurname(p[0]) && !looksSurname(p[1])) n = p[1];
-  return n.replace(/[^\p{L}’'-]/gu, '');
+  return cap(n.replace(/[^\p{L}’'-]/gu, ''));
 }
 
 export function profileOf(user, payload = {}) {
