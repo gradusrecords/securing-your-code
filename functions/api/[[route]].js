@@ -18,7 +18,7 @@ import { PRODUCTS, PAY_SCHEMA, providers, payLink, productName, handlePayme, han
 
 const enc = new TextEncoder();
 const NOW = () => Math.floor(Date.now() / 1000);
-const BUILD = '2026-12-12-quest-level2';
+const BUILD = '2026-12-12-quest-level2-tasks';
 /* the marketing sales assistant is switched off (15.11.2026: zaya.uz is only ZAYA Models and ZAYA Academy); the code stays for a future Academy assistant */
 const SALES_ON = false;   // change it with every deploy that matters: GET /api/health shows what is live
 const DEFAULT_FORM_URL = 'https://script.google.com/macros/s/AKfycbxxezmfOLH33McpeAim-GdP__7HaZnNHBh1BCWQGijX5xH6vYeNofXUeYBk-QOhHniTrQ/exec';
@@ -39,6 +39,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS quest_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, day INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, sent_at INTEGER NOT NULL, ok INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS sales_chats(id TEXT PRIMARY KEY, channel TEXT NOT NULL, msgs TEXT NOT NULL DEFAULT '[]', leads INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS quest_log(user_id INTEGER NOT NULL, day INTEGER NOT NULL, done_at INTEGER NOT NULL, note TEXT, PRIMARY KEY(user_id, day))`,
+  `CREATE TABLE IF NOT EXISTS quest2_log(user_id INTEGER NOT NULL, day INTEGER NOT NULL, done_at INTEGER NOT NULL, note TEXT, PRIMARY KEY(user_id, day))`,
 ];
 let schemaReady = false;
 async function ensureSchema(env) {
@@ -47,7 +48,7 @@ async function ensureSchema(env) {
   for (const col of ['code TEXT', 'synced_at INTEGER']) {       // columns added later: ignore "duplicate column"
     try { await env.DB.prepare(`ALTER TABLE apps ADD COLUMN ${col}`).run(); } catch (e) { /* already there */ }
   }
-  for (const q of ['ALTER TABLE users ADD COLUMN last_seen INTEGER', 'ALTER TABLE quest ADD COLUMN lang TEXT', 'ALTER TABLE users ADD COLUMN tg_lang TEXT', 'ALTER TABLE quest ADD COLUMN stage INTEGER NOT NULL DEFAULT 1', 'ALTER TABLE quest ADD COLUMN crown INTEGER NOT NULL DEFAULT 0']) {
+  for (const q of ['ALTER TABLE users ADD COLUMN last_seen INTEGER', 'ALTER TABLE quest ADD COLUMN lang TEXT', 'ALTER TABLE users ADD COLUMN tg_lang TEXT', 'ALTER TABLE quest ADD COLUMN stage INTEGER NOT NULL DEFAULT 1', 'ALTER TABLE quest ADD COLUMN crown INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE quest ADD COLUMN s2_start TEXT', 'ALTER TABLE quest ADD COLUMN s2_sent INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE quest ADD COLUMN s2_off INTEGER NOT NULL DEFAULT 0']) {
     try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS apps_code ON apps(code) WHERE code IS NOT NULL').run();
@@ -451,7 +452,7 @@ async function tgWebhook(req, env) {
     if (q3) {
       const ql = normLang(q3.lang);
       if (/^\/rules\b/.test(text)) await say(env, chat, rulesText(ql));
-      else { const cur = Math.min(Math.max(dayNumber(q3.start), 1), TOTAL); await say(env, chat, progressText({}, progressOf(await doneDays(env, u3.id), cur), cur, ql)); }
+      else await botProgress(env, u3, chat, ql);
     } else await say(env, chat, msgs('ru').noQuest);
     return json({ ok: true });
   }
@@ -499,32 +500,41 @@ async function botLang(env, user) {
 async function botMenu(env, chat, user, text) {
   if (isStaff(user)) { await say(env, chat, text || STAFF_HELP, { reply_markup: { remove_keyboard: true } }); return; }
   const lang = await botLang(env, user);
-  const q = isStaff(user) ? null : await env.DB.prepare('SELECT status FROM quest WHERE user_id=?').bind(user.id).first();
-  await say(env, chat, text || bt(lang).menu(firstNameOf(user.name)), { reply_markup: menuKeyboard(lang, { quest: !!q, paused: !!q && q.status === 'off' }) });
+  const q = isStaff(user) ? null : await env.DB.prepare('SELECT status,s2_start,s2_off FROM quest WHERE user_id=?').bind(user.id).first();
+  await say(env, chat, text || bt(lang).menu(firstNameOf(user.name)), { reply_markup: menuKeyboard(lang, { quest: !!q, paused: !!q && (q.s2_start ? !!q.s2_off : q.status === 'off') }) });
 }
-async function botSetDone(env, user, n, undo) {
+async function botSetDone(env, user, n, undo, stage = 1) {
   const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
-  if (!q) return { err: 'noquest' };
-  const cur = Math.min(dayNumber(q.start), TOTAL);
+  if (!q || (stage === 2 && !q.s2_start)) return { err: 'noquest' };
+  const cur = Math.min(dayNumber(stage === 2 ? q.s2_start : q.start), TOTAL), T = LOGT(stage);
   if (!Number.isInteger(n) || n < 1 || n > cur) return { err: 'bad' };
-  const had = !!(await env.DB.prepare('SELECT 1 x FROM quest_log WHERE user_id=? AND day=?').bind(user.id, n).first());
-  if (undo) await env.DB.prepare('DELETE FROM quest_log WHERE user_id=? AND day=?').bind(user.id, n).run();
-  else if (!had) await env.DB.prepare('INSERT OR REPLACE INTO quest_log(user_id,day,done_at,note) VALUES(?,?,?,?)').bind(user.id, n, NOW(), '').run();
-  const done = await doneDays(env, user.id);
-  if (!undo) await questLevelUp(env, user, q, done);
-  return { q, cur, n, had, prog: progressOf(done, cur) };
+  const had = !!(await env.DB.prepare(`SELECT 1 x FROM ${T} WHERE user_id=? AND day=?`).bind(user.id, n).first());
+  if (undo) await env.DB.prepare(`DELETE FROM ${T} WHERE user_id=? AND day=?`).bind(user.id, n).run();
+  else if (!had) await env.DB.prepare(`INSERT OR REPLACE INTO ${T}(user_id,day,done_at,note) VALUES(?,?,?,?)`).bind(user.id, n, NOW(), '').run();
+  const done = await doneDays(env, user.id, stage);
+  if (!undo && stage === 1) await questLevelUp(env, user, q, done);
+  return { q, cur, n, had, stage, prog: progressOf(done, cur) };
 }
+const LOGT = stage => (stage === 2 ? 'quest2_log' : 'quest_log');
+const progLine = (stage, prog, cur, lang) => (stage === 2 ? lv2(lang).prog(cur, prog.doneCount, prog.points, prog.streak) : progressText({}, prog, cur, lang));
 async function botProgress(env, user, chat, lang) {
   const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
   if (!q) { await say(env, chat, bt(lang).noQuest); return; }
-  const cur = Math.min(Math.max(dayNumber(q.start), 1), TOTAL);
-  await say(env, chat, progressText({}, progressOf(await doneDays(env, user.id), cur), cur, lang));
+  const stage = q.s2_start ? 2 : 1, cur = Math.min(Math.max(dayNumber(stage === 2 ? q.s2_start : q.start), 1), TOTAL);
+  await say(env, chat, (q.crown ? '👑 ' : '') + progLine(stage, progressOf(await doneDays(env, user.id, stage), cur), cur, lang));
 }
 async function botTask(env, user, chat, lang) {
   const B = bt(lang);
   const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
   const pf = q && await questSubject(env, user);
   if (!q || !pf) { await say(env, chat, B.noQuest); return; }
+  if (q.s2_start) {
+    const c2 = dayNumber(q.s2_start);
+    if (c2 > TOTAL) { await botProgress(env, user, chat, lang); return; }
+    const d2 = (await doneDays(env, user.id, 2)).includes(c2);
+    await say(env, chat, taskText(taskFor(c2, pf, lang, 2), pf, { lang }), { reply_markup: doneButton(lang, c2, d2, 2) });
+    return;
+  }
   const cur = dayNumber(q.start);
   if (cur > TOTAL) {
     const dd = new Set(await doneDays(env, user.id)), miss = [];
@@ -578,12 +588,12 @@ async function botUserText(env, user, chat, text, m) {
     case 'done': {
       const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
       if (!q) return say(env, chat, B.noQuest);
-      const cur = dayNumber(q.start);
-      if (cur > TOTAL) return botTask(env, user, chat, lang);   // after the season: show the next missed task with its own button
-      const r = await botSetDone(env, user, cur, false);
+      const stage = q.s2_start ? 2 : 1, cur = dayNumber(stage === 2 ? q.s2_start : q.start);
+      if (cur > TOTAL) return stage === 2 ? botProgress(env, user, chat, lang) : botTask(env, user, chat, lang);   // after level 1: show the next missed task with its own button
+      const r = await botSetDone(env, user, cur, false, stage);
       if (r.err) return say(env, chat, B.noQuest);
       if (r.had) return say(env, chat, B.alreadyDone(cur));
-      return say(env, chat, B.doneOk(cur) + '\n\n' + progressText({}, r.prog, r.cur, lang));
+      return say(env, chat, B.doneOk(cur) + '\n\n' + progLine(stage, r.prog, r.cur, lang));
     }
   }
   // any other text goes to the managers (the same chat as in the website cabinet)
@@ -597,17 +607,17 @@ async function botUserText(env, user, chat, text, m) {
 async function botCallback(env, cq) {
   const chat = String(cq && cq.message && cq.message.chat && cq.message.chat.id || '');
   const ans = text => tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: text || undefined });
-  const mt = String(cq && cq.data || '').match(/^([du]):(\d{1,2})$/);
+  const mt = String(cq && cq.data || '').match(/^([duev]):(\d{1,2})$/);
   const user = chat && cq.from ? await env.DB.prepare('SELECT * FROM users WHERE tg_chat=? AND tg_id=?').bind(chat, String(cq.from.id)).first() : null;
   if (!user || !mt || isStaff(user)) { await ans(); return; }
   if (!(await hit(env, 'botcb:' + user.id, 120, 3600))) { await ans(); return; }
-  const lang = await botLang(env, user), B = bt(lang), undo = mt[1] === 'u', n = +mt[2];
-  const r = await botSetDone(env, user, n, undo);
+  const lang = await botLang(env, user), B = bt(lang), undo = mt[1] === 'u' || mt[1] === 'v', n = +mt[2], stage = 'ev'.includes(mt[1]) ? 2 : 1;
+  const r = await botSetDone(env, user, n, undo, stage);
   if (r.err) { await ans(B.noQuest); return; }
   await ans(undo ? '↩️' : B.doneOk(n));
-  await tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: doneButton(lang, n, !undo) });
-  if (!undo && !r.had) await say(env, chat, B.doneOk(n) + '\n\n' + progressText({}, r.prog, r.cur, lang));
-  if (!undo && !r.had && dayNumber(r.q.start) > TOTAL && (r.q.stage || 1) < 2) await botTask(env, user, chat, lang);   // catching up after the season: straight to the next missed task
+  await tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: doneButton(lang, n, !undo, stage) });
+  if (!undo && !r.had) await say(env, chat, B.doneOk(n) + '\n\n' + progLine(stage, r.prog, r.cur, lang));
+  if (stage === 1 && !undo && !r.had && dayNumber(r.q.start) > TOTAL && (r.q.stage || 1) < 2) await botTask(env, user, chat, lang);   // catching up after the season: straight to the next missed task
 }
 
 
@@ -626,7 +636,7 @@ async function staffSend(env, staff, uid, text) {
 }
 /* what the assistant may know: quest by model, applications, unread messages. No phone numbers. */
 async function staffSnapshot(env) {
-  const quest = questRowsOut(env, await questRowsRaw(env)).map(m => ({ id: m.id, name: m.name, codes: m.codes, lang: m.lang, day: m.day, done: m.doneCount, missedPast: Math.max(0, m.day - 1 - m.doneDays.filter(d => d < m.day).length), doneToday: m.doneDays.includes(m.day), points: m.points, level: m.level, streak: m.streak, daysSinceLastDone: m.daysSinceDone, paused: m.status !== 'on', wroteToManager: m.chatMsgs, botConnected: m.tgChat, questLevel: m.questLevel, zayaCrown: m.crown, leftToLevel2: m.leftToLevel2 }));
+  const quest = questRowsOut(env, await questRowsRaw(env)).map(m => ({ id: m.id, name: m.name, codes: m.codes, lang: m.lang, day: m.day, done: m.doneCount, missedPast: Math.max(0, m.day - 1 - m.doneDays.filter(d => d < m.day).length), doneToday: m.doneDays.includes(m.day), points: m.points, level: m.level, streak: m.streak, daysSinceLastDone: m.daysSinceDone, paused: m.status !== 'on', wroteToManager: m.chatMsgs, botConnected: m.tgChat, questLevel: m.questLevel, zayaCrown: m.crown, leftToLevel2: m.leftToLevel2, level2: m.level2 && { day: m.level2.day, done: m.level2.doneCount, doneToday: m.level2.doneToday, points: m.level2.points, streak: m.level2.streak } }));
   const known = new Set(quest.flatMap(m => String(m.codes || '').split(',').map(c => c.trim().toUpperCase())));
   const apps = (await env.DB.prepare("SELECT a.id,a.kind,a.status,a.name,a.code,a.created_at,a.payload,(SELECT id FROM users u WHERE u.phone=a.phone) uid FROM apps a ORDER BY a.id DESC LIMIT 40").all()).results || [];
   const counts = (await env.DB.prepare('SELECT kind,status,COUNT(*) c FROM apps GROUP BY kind,status').all()).results || [];
@@ -875,7 +885,7 @@ async function questEligible(env, user) {
   return codes.some(c => roster.has(c));
 }
 const inRoster = (env, codes) => { const r = rosterOf(env); return String(codes || '').split(',').some(c => r.has(c.trim().toUpperCase())); };
-const doneDays = async (env, uid) => ((await env.DB.prepare('SELECT day FROM quest_log WHERE user_id=?').bind(uid).all()).results || []).map(r => r.day);
+const doneDays = async (env, uid, stage = 1) => ((await env.DB.prepare(`SELECT day FROM ${LOGT(stage)} WHERE user_id=?`).bind(uid).all()).results || []).map(r => r.day);
 /* sends a quest message and keeps a copy: the owner dashboard shows exactly what each model received */
 async function questSay(env, uid, chat, day, kind, text, extra = {}) {
   const res = await say(env, chat, text, extra);
@@ -903,30 +913,36 @@ async function questMe(env, user, wantLang) {
   }
   const lang = normLang(q.lang);
   const pf = await questSubject(env, user);
-  const day = dayNumber(q.start), cur = Math.min(Math.max(day, 1), TOTAL);
-  const log = (await env.DB.prepare('SELECT day,done_at,note FROM quest_log WHERE user_id=?').bind(user.id).all()).results || [];
+  const track = q.s2_start ? 2 : 1;   // level 2 replaces level 1 in the cabinet once it has started
+  const day = dayNumber(track === 2 ? q.s2_start : q.start), cur = Math.min(Math.max(day, 1), TOTAL);
+  const log = (await env.DB.prepare(`SELECT day,done_at,note FROM ${LOGT(track)} WHERE user_id=?`).bind(user.id).all()).results || [];
   const byDay = Object.fromEntries(log.map(l => [l.day, l]));
   const tasks = [];
-  for (let d = 1; d <= cur; d++) tasks.push({ ...taskFor(d, pf, lang), done: !!byDay[d], doneAt: byDay[d] ? byDay[d].done_at : null, note: byDay[d] ? byDay[d].note || '' : '' });
+  for (let d = 1; d <= cur; d++) tasks.push({ ...taskFor(d, pf, lang, track), done: !!byDay[d], doneAt: byDay[d] ? byDay[d].done_at : null, note: byDay[d] ? byDay[d].note || '' : '' });
   const prog = progressOf(log.map(l => l.day), cur);
-  return json({ ok: true, enabled: true, lang, rules: rulesOf(lang), status: q.status, day: cur, total: TOTAL, finished: day > TOTAL, tasks, progress: prog, levels: LEVELS.map(l => l[1]), stage: q.stage || 1, crown: !!q.crown, pass: PASS });
+  return json({ ok: true, enabled: true, lang, rules: rulesOf(lang), status: track === 2 ? (q.s2_off ? 'off' : 'on') : q.status, day: cur, total: TOTAL, finished: day > TOTAL, tasks, progress: prog, levels: LEVELS.map(l => l[1]), stage: q.stage || 1, crown: !!q.crown, pass: PASS, track });
 }
 async function questDone(req, env, user) {
   const d = await body(req, 2000);
   const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
   if (!q) return fail(404, 'no quest');
-  const cur = Math.min(dayNumber(q.start), TOTAL), n = +d.day;
+  const track = d.track === 2 && q.s2_start ? 2 : 1, T = LOGT(track);
+  const cur = Math.min(dayNumber(track === 2 ? q.s2_start : q.start), TOTAL), n = +d.day;
   if (!Number.isInteger(n) || n < 1 || n > cur) return fail(400, 'bad day');
-  if (d.undo) await env.DB.prepare('DELETE FROM quest_log WHERE user_id=? AND day=?').bind(user.id, n).run();
+  if (d.undo) await env.DB.prepare(`DELETE FROM ${T} WHERE user_id=? AND day=?`).bind(user.id, n).run();
   else {
-    await env.DB.prepare('INSERT OR REPLACE INTO quest_log(user_id,day,done_at,note) VALUES(?,?,?,?)').bind(user.id, n, NOW(), clip(d.note, 500)).run();
-    await questLevelUp(env, user, q, await doneDays(env, user.id));
+    await env.DB.prepare(`INSERT OR REPLACE INTO ${T}(user_id,day,done_at,note) VALUES(?,?,?,?)`).bind(user.id, n, NOW(), clip(d.note, 500)).run();
+    if (track === 1) await questLevelUp(env, user, q, await doneDays(env, user.id));
   }
   return questMe(env, user);
 }
 async function questToggle(env, user, status) {
   const q = await env.DB.prepare('SELECT * FROM quest WHERE user_id=?').bind(user.id).first();
   if (!q) return fail(404, 'no quest');
+  if (q.s2_start) {   // level 2 has its own pause; level 1 stays finished
+    await env.DB.prepare('UPDATE quest SET s2_off=? WHERE user_id=?').bind(status === 'off' ? 1 : 0, user.id).run();
+    return json({ ok: true, status });
+  }
   if (q.status === 'done') return json({ ok: true, status: 'done' });   // the season is over: nothing to pause (a "resume" would only bring back the idle warnings)
   await env.DB.prepare('UPDATE quest SET status=? WHERE user_id=?').bind(status, user.id).run();
   return json({ ok: true, status });
@@ -937,7 +953,8 @@ async function questReport(req, env) {
   const rows = await questRowsRaw(env);
   return json({ ok: true, today: todayYmd(), total: TOTAL, models: questRowsOut(env, rows) });
 }
-const questRowsRaw = async env => (await env.DB.prepare(`SELECT u.id,u.name,u.tg_chat,u.last_seen,q.start,q.status,q.lang,q.created_at qcreated,q.stage,q.crown,
+const questRowsRaw = async env => (await env.DB.prepare(`SELECT u.id,u.name,u.tg_chat,u.last_seen,q.start,q.status,q.lang,q.created_at qcreated,q.stage,q.crown,q.s2_start,
+      (SELECT group_concat(day) FROM quest2_log l WHERE l.user_id=u.id) done2,
       (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes,
       (SELECT group_concat(day) FROM quest_log l WHERE l.user_id=u.id) done,
       (SELECT MAX(done_at) FROM quest_log l WHERE l.user_id=u.id) last_done,
@@ -949,7 +966,8 @@ function questRowsOut(env, rows) {
     const day = Math.min(Math.max(dayNumber(r.start), 1), TOTAL), done = String(r.done || '').split(',').filter(Boolean).map(Number).sort((x, y) => x - y);
     const st = progressOf(done, day);
     return { id: r.id, lang: r.lang || 'ru', name: r.name || '#' + r.id, codes: r.codes, startedDay: r.start, day, status: r.status, doneDays: done, doneCount: st.doneCount, missed: day - done.filter(d => d <= day).length, points: st.points, level: st.level, streak: st.streak,
-      lastDone: r.last_done ? new Date(r.last_done * 1000).toISOString() : null, daysSinceDone: r.last_done ? Math.floor((NOW() - r.last_done) / 86400) : null, lastSeen: r.last_seen ? new Date(r.last_seen * 1000).toISOString() : null, chatMsgs: r.chat_msgs, tgChat: !!r.tg_chat, questLevel: r.stage || 1, crown: !!r.crown, leftToLevel2: (r.stage || 1) >= 2 ? 0 : Math.max(0, PASS - done.length) };
+      lastDone: r.last_done ? new Date(r.last_done * 1000).toISOString() : null, daysSinceDone: r.last_done ? Math.floor((NOW() - r.last_done) / 86400) : null, lastSeen: r.last_seen ? new Date(r.last_seen * 1000).toISOString() : null, chatMsgs: r.chat_msgs, tgChat: !!r.tg_chat, questLevel: r.stage || 1, crown: !!r.crown, leftToLevel2: (r.stage || 1) >= 2 ? 0 : Math.max(0, PASS - done.length),
+      level2: r.s2_start ? (d2 => { const day2 = Math.min(Math.max(dayNumber(r.s2_start), 1), TOTAL), p2 = progressOf(d2, day2); return { started: r.s2_start, day: day2, doneDays: d2, doneCount: p2.doneCount, points: p2.points, streak: p2.streak, doneToday: d2.includes(day2) }; })(String(r.done2 || '').split(',').filter(Boolean).map(Number).sort((x, y) => x - y)) : null };
   }).sort((x, y) => y.points - x.points);
 }
 /* sends today's task to everybody who has not got it yet; called every morning by the GitHub Action (and by a manager button) */
@@ -990,7 +1008,9 @@ async function questTick(env, limit = 20) {
     }
     sent++;
   }
-  let remaining = Math.max(0, due.length - sent) + an.remaining + en.remaining;
+  const l2 = await l2Tick(env, Math.max(0, limit - sent - an.sent));
+  sent += l2.sent;
+  let remaining = Math.max(0, due.length - (sent - l2.sent)) + an.remaining + en.remaining + l2.remaining;
   if (!remaining) { const w = await questWarn(env, Math.max(0, limit - sent - an.sent)); sent += w.sent; remaining = w.remaining; }
   return { sent: sent + an.sent + en.sent, remaining };
 }
@@ -1050,7 +1070,77 @@ async function questLevelUp(env, user, q, done) {
   q.stage = 2;
   if (user.tg_chat) await questSay(env, user.id, user.tg_chat, 0, 'level2', lv2(q.lang).up(firstNameOf(user.name), n));
   await notifyManagers(env, `🎉 ${user.name || '#' + user.id} выполнил(а) ${n} из ${TOTAL} заданий и перешёл(ла) на 2-й уровень квеста.`);
+  await l2Start(env, user, q);
   return true;
+}
+/* level 2 starts for one person: day 1 today (intro + the first task); the morning run sends the next days */
+async function l2Start(env, user, q) {
+  if (!q || (q.stage || 1) < 2 || q.s2_start) return false;
+  const up = await env.DB.prepare('UPDATE quest SET s2_start=?, s2_sent=1 WHERE user_id=? AND s2_start IS NULL').bind(todayYmd(), user.id).run();
+  if (!up.meta || up.meta.changes !== 1) return false;
+  q.s2_start = todayYmd(); q.s2_sent = 1;
+  const pf = await questSubject(env, user), lang = normLang(q.lang);
+  if (pf && user.tg_chat) await questSay(env, user.id, user.tg_chat, 1, 'l2start', lv2(lang).start(pf.name) + '\n\n' + taskText(taskFor(1, pf, lang, 2), pf, { lang }), { reply_markup: doneButton(lang, 1, false, 2) });
+  return true;
+}
+/* the launch of level 2 for everybody who has already reached it (POST /api/quest/tick?slot=level2start, ?dry=1 only lists them) */
+async function l2Launch(env, dry) {
+  const rows = (await env.DB.prepare(`SELECT u.*,q.stage,q.s2_start,q.lang qlang,
+      (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes
+    FROM quest q JOIN users u ON u.id=q.user_id WHERE q.stage>=2 AND q.s2_start IS NULL`).all()).results || [];
+  const out = [];
+  for (const r of rows.filter(x => inRoster(env, x.codes))) {
+    const item = { id: r.id, name: r.name, bot: !!r.tg_chat };
+    if (!dry) item.started = await l2Start(env, r, { stage: r.stage, s2_start: null, lang: r.qlang });
+    out.push(item);
+  }
+  return { models: out };
+}
+/* level 2, every morning: the task of the day (and the final message after day 30) */
+async function l2Tick(env, limit) {
+  const rows = (await env.DB.prepare(`SELECT q.user_id,q.s2_start,q.s2_sent,q.lang,u.name,u.profile,u.tg_chat,
+      (SELECT payload FROM apps a WHERE a.phone=u.phone AND a.kind='apply' ORDER BY a.id DESC LIMIT 1) payload,
+      (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes,
+      (SELECT group_concat(day) FROM quest2_log l WHERE l.user_id=q.user_id) done
+    FROM quest q JOIN users u ON u.id=q.user_id WHERE q.s2_start IS NOT NULL AND q.s2_off=0 AND q.s2_sent<=? AND u.tg_chat IS NOT NULL`).bind(TOTAL).all()).results || [];
+  const due = rows.filter(r => inRoster(env, r.codes) && dayNumber(r.s2_start) > r.s2_sent);
+  let sent = 0;
+  for (const r of due.slice(0, Math.max(0, limit))) {
+    const day = Math.min(dayNumber(r.s2_start), TOTAL + 1);
+    const claim = await env.DB.prepare('UPDATE quest SET s2_sent=? WHERE user_id=? AND s2_sent<?').bind(day, r.user_id, day).run();
+    if (!claim.meta || claim.meta.changes !== 1) continue;
+    const pf = profileOf({ name: r.name, profile: safeJson(r.profile) }, safeJson(r.payload)), lg = normLang(r.lang);
+    const done = String(r.done || '').split(',').filter(Boolean).map(Number);
+    if (day > TOTAL) await questSay(env, r.user_id, r.tg_chat, day, 'l2final', lv2(lg).fin(pf.name, new Set(done).size, progressOf(done, TOTAL).points));
+    else await questSay(env, r.user_id, r.tg_chat, day, 'l2task', taskText(taskFor(day, pf, lg, 2), pf, { morning: true, missed: day - 1 - done.filter(x => x < day).length, lang: lg }), { reply_markup: doneButton(lg, day, false, 2) });
+    sent++;
+  }
+  return { sent, remaining: Math.max(0, due.length - sent) };
+}
+/* level 2: the lounge, nudge and night messages (logged as l2:<slot>, so they never clash with the level 1 log) */
+async function l2Slot(env, slot, limit = 20) {
+  const hour = new Date(Date.now() + 5 * 3600e3).getUTCHours(), w = SLOT_HOURS[slot];
+  if (!w || ((hour < w[0] || hour >= w[1]) && !env.SLOT_ANYTIME)) return { sent: 0, remaining: 0 };
+  const rows = (await env.DB.prepare(`SELECT q.user_id,q.s2_start,q.lang,u.name,u.profile,u.tg_chat,
+      (SELECT payload FROM apps a WHERE a.phone=u.phone AND a.kind='apply' ORDER BY a.id DESC LIMIT 1) payload,
+      (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes,
+      (SELECT group_concat(day) FROM quest2_log l WHERE l.user_id=q.user_id) done,
+      (SELECT group_concat(day) FROM quest_msgs m WHERE m.user_id=q.user_id AND m.kind=?) got
+    FROM quest q JOIN users u ON u.id=q.user_id WHERE q.s2_start IS NOT NULL AND q.s2_off=0 AND u.tg_chat IS NOT NULL`).bind('l2:' + slot).all()).results || [];
+  let sent = 0, left = 0;
+  for (const r of rows) {
+    const day = dayNumber(r.s2_start);
+    if (day < 1 || day > TOTAL || !inRoster(env, r.codes)) continue;
+    if (String(r.got || '').split(',').map(Number).includes(day)) continue;
+    if (sent >= limit) { left++; continue; }
+    const lang = normLang(r.lang), pf = profileOf({ name: r.name, profile: safeJson(r.profile) }, safeJson(r.payload));
+    const done = String(r.done || '').split(',').filter(Boolean).map(Number).includes(day);
+    const task = taskFor(day, pf, lang, 2), nextTask = day < TOTAL ? taskFor(day + 1, pf, lang, 2) : null;
+    const text = slot === 'lounge' ? loungeText(day, lang) : slot === 'nudge' ? nudgeText({ day, task, done, name: pf.name, lang }) : nightText({ day, task, nextTask, done, name: pf.name, lang });
+    await questSay(env, r.user_id, r.tg_chat, day, 'l2:' + slot, text, slot === 'nudge' && !done ? { reply_markup: doneButton(lang, day, false, 2) } : {});
+    sent++;
+  }
+  return { sent, remaining: left };
 }
 /* the end of season 1 (sent once on the owner's request: POST /api/quest/tick?slot=season1, ?dry=1 only shows the plan):
    PASS or more: level 2 and congratulations; the best result: the ZAYA crown; below PASS: the result and how to open level 2 */
@@ -1081,9 +1171,12 @@ const firstNameOf = full => (profileOf({ name: full, profile: {} }, {}).name) ||
 async function questTickKey(req, env) {
   if (!env.QUEST_KEY || !same(req.headers.get('x-quest-key') || '', env.QUEST_KEY)) return fail(403, 'forbidden');
   const slot = new URL(req.url).searchParams.get('slot') || 'morning';
+  if (slot === 'level2start') return json({ ok: true, slot, ...(await l2Launch(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot === 'season1') return json({ ok: true, slot, ...(await questSeason(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot !== 'morning' && !['lounge', 'nudge', 'night', 'result'].includes(slot)) return fail(400, 'bad slot');
-  return json({ ok: true, slot, ...(slot === 'morning' ? await questTick(env) : await questSlot(env, slot)) });
+  if (slot === 'morning') return json({ ok: true, slot, ...(await questTick(env)) });
+  const a = await questSlot(env, slot), b = slot === 'result' || a.skipped ? { sent: 0, remaining: 0 } : await l2Slot(env, slot);
+  return json({ ok: true, slot, ...a, sent: a.sent + b.sent, remaining: a.remaining + b.remaining });
 }
 /* read-only report for today: who got which message (protected by QUEST_KEY, sends nothing) */
 async function questStatus(req, env) {

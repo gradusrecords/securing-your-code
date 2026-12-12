@@ -202,6 +202,8 @@ const I={
   qFin:["Квест завершён! Напишите менеджеру во вкладке «Чат».","Kvest yakunlandi! «Chat» bo‘limida menejerga yozing.","The quest is finished! Write to the manager in the “Chat” tab."],
   qLv2:["🎉 Ты на 2-м уровне квеста ZAYA. Задания второго уровня пришлёт команда ZAYA.","🎉 Sen ZAYA kvestining 2-darajasidasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi.","🎉 You are on Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks."],
   qLv1:["Квест завершён. Для 2-го уровня нужно выполнить 85% заданий. Отметь пропущенные дни ниже. Осталось: ","Kvest yakunlandi. 2-daraja uchun topshiriqlarning 85% ini bajarish kerak. Quyida o‘tkazib yuborilgan kunlarni belgila. Qoldi: ","The quest is over. Level 2 needs 85% of the tasks. Mark the missed days below. Left: "],
+  qL2:["Уровень 2","2-daraja","Level 2"],
+  qFin2:["🏁 2-й уровень завершён! Напиши менеджеру во вкладке «Чат»: обсудим следующий шаг.","🏁 2-daraja yakunlandi! «Chat» bo‘limida menejerga yoz: keyingi qadamni muhokama qilamiz.","🏁 Level 2 is complete! Write to the manager in the “Chat” tab: we will discuss your next step."],
   qCrown:["👑 Корона ZAYA: лучший результат сезона","👑 ZAYA toji: mavsumning eng yaxshi natijasi","👑 The ZAYA crown: the best result of the season"],
   qNone:["Квест пока доступен моделям из каталога агентства.","Kvest hozircha agentlik katalogidagi modellar uchun.","The quest is currently open to the models of the agency catalog."],
   fOthers:["Остальные заявки","Boshqa arizalar","Other applications"],
@@ -588,7 +590,7 @@ async function viewQuest(){
       h("span",null,h("b",null,String(q.day)),t("qDay")+" "+t("qOf")+" "+q.total),
       h("span",null,h("b",null,String(p.points)),t("qPts")),
       h("span",null,h("b",null,String(p.streak)),t("qStreak")+" 🔥"),
-      h("span",null,t("qLvl")+": ",h("b",{style:"font-size:18px"},t("lv"+p.levelIdx)),nx?h("small",{class:"note",style:"display:block"},nx+" "+t("qNext")):null)),
+      q.track===2?h("span",null,h("b",null,p.doneCount+"/"+q.total),"✓"):h("span",null,t("qLvl")+": ",h("b",{style:"font-size:18px"},t("lv"+p.levelIdx)),nx?h("small",{class:"note",style:"display:block"},nx+" "+t("qNext")):null)),
       h("div",{class:"qbar"},h("i",{style:"width:"+Math.round(p.doneCount/q.total*100)+"%"})))};
   const draw=()=>{
     clear(wrap);
@@ -602,7 +604,7 @@ async function viewQuest(){
     const x=byDay[sel];
     const note=h("textarea",{class:"inp",maxlength:"500",placeholder:t("qNote"),"aria-label":t("qNote")},x.note||"");
     const msg=h("p",{class:"msg"});
-    const go=async undo=>{const rr=await api("POST","quest/done",{day:sel,note:note.value,undo:!!undo});if(rr.data.ok){q=rr.data;draw()}else{msg.className="msg";msg.textContent=t("err")}};
+    const go=async undo=>{const rr=await api("POST","quest/done",{day:sel,note:note.value,undo:!!undo,track:q.track||1});if(rr.data.ok){q=rr.data;draw()}else{msg.className="msg";msg.textContent=t("err")}};
     const card=h("div",{class:"card"},
       h("div",{class:"sub"},t("qDay")+" "+x.day+" · "+x.theme),
       h("h3",{class:"t",style:"margin:6px 0 16px"},x.title),
@@ -613,7 +615,7 @@ async function viewQuest(){
         x.done?h("button",{class:"btn",type:"button",onclick:()=>go(true)},t("qUndo")):h("button",{class:"btn fill",type:"button",onclick:()=>go(false)},t("qDone")),
         !x.done&&x.day<q.day?h("span",{class:"note"},t("qCatch")):null),msg);
     const stopBtn=h("button",{class:"btn sm",type:"button",onclick:async()=>{const rr=await api("POST","quest/"+(q.status==="on"?"stop":"start"));if(rr.data.ok){q.status=rr.data.status;draw()}}},q.status==="on"?t("qStop"):t("qGo"));
-    wrap.append(h("div",{class:"card"},h("h2",{class:"t"},t("qTitle")),stats(),dots,q.crown?h("p",{class:"msg ok"},t("qCrown")):null,q.finished?h("p",{class:"msg ok"},q.stage>=2||!q.pass?t(q.pass?"qLv2":"qFin"):t("qLv1")+Math.max(0,q.pass-q.progress.doneCount)):null),
+    wrap.append(h("div",{class:"card"},h("h2",{class:"t"},t("qTitle")+(q.track===2?" · "+t("qL2"):"")),stats(),dots,q.crown?h("p",{class:"msg ok"},t("qCrown")):null,q.track===2?(q.finished?h("p",{class:"msg ok"},t("qFin2")):null):q.finished?h("p",{class:"msg ok"},q.stage>=2||!q.pass?t(q.pass?"qLv2":"qFin"):t("qLv1")+Math.max(0,q.pass-q.progress.doneCount)):null),
       card,
       h("p",{class:"note",style:"margin-top:14px"},"⭐ "+t("qRules")),
       q.rules?h("details",{class:"card",style:"margin-top:14px"},h("summary",null,t("qRulesT")),

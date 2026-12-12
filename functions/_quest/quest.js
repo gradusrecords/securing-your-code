@@ -5,6 +5,7 @@
 
 import { D_UZ } from './uz.js';
 import { D_EN } from './en.js';
+import { PLANS2, WEEKS2 } from './level2.js';
 
 export const TOTAL = 30;
 export const TZ_OFFSET_H = 5;   // Asia/Tashkent, no daylight saving
@@ -231,12 +232,12 @@ export function describeProfile(pf, lang = 'ru') {
 }
 
 /* ---------- one task for one person ---------- */
-export function taskFor(day, pf, lang = 'ru') {
+export function taskFor(day, pf, lang = 'ru', stage = 1) {
   lang = normLang(lang);
-  const d = PLANS[lang][day - 1], x = S[lang];
+  const d = (stage === 2 ? PLANS2 : PLANS)[lang][day - 1], x = S[lang];
   if (!d) return null;
   const extras = [];
-  if (day === 1) { const z = describeProfile(pf, lang); extras.push(x.tuned(z.level, z.dirs)); }
+  if (day === 1 && stage !== 2) { const z = describeProfile(pf, lang); extras.push(x.tuned(z.level, z.dirs)); }
   if (d.lv && d.lv[pf.level]) extras.push(d.lv[pf.level]);
   if (d.dir) { const k = (pf.dirs.length ? pf.dirs : DIR_ORDER).find(q => d.dir[q]); if (k) extras.push(d.dir[k]); }
   if (d.sex && pf.gender && d.sex[pf.gender]) extras.push(d.sex[pf.gender]);
@@ -245,14 +246,14 @@ export function taskFor(day, pf, lang = 'ru') {
     if (pf.noInsta && d.flag.noInsta) extras.push(d.flag.noInsta);
     if (pf.noPortfolio && d.flag.noPortfolio) extras.push(d.flag.noPortfolio);
   }
-  return { day, week: Math.ceil(day / 7), theme: x.weeks[Math.min(3, Math.floor((day - 1) / 7))], title: d.t, steps: d.steps.slice(), extras, final: day === TOTAL };
+  return { day, stage, week: Math.ceil(day / 7), theme: (stage === 2 ? WEEKS2[lang] : x.weeks)[Math.min(3, Math.floor((day - 1) / 7))], title: d.t, steps: d.steps.slice(), extras, final: day === TOTAL };
 }
 
 export function taskText(task, pf, opts = {}) {
   const x = S[normLang(opts.lang)];
   const hi = opts.morning ? `${x.morning(pf.name)}\n` : '';
   const qt = opts.quote ? `✨ «${opts.quote}»\n\n` : '';
-  const lines = [`${hi}${qt}${x.day} ${task.day} ${x.of} ${TOTAL} · ${task.theme}`, '', task.title, ''];
+  const lines = [`${hi}${qt}${task.stage === 2 ? LV2[normLang(opts.lang)].tag + ' · ' : ''}${x.day} ${task.day} ${x.of} ${TOTAL} · ${task.theme}`, '', task.title, ''];
   task.steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
   if (task.extras.length) { lines.push('', `✨ ${x.forYou}:`); task.extras.forEach(e => lines.push('• ' + e)); }
   if (opts.missed > 1) lines.push('', x.missed(opts.missed));
@@ -400,25 +401,37 @@ const LV2 = {
     pass: (n, d, pts, crown) => `🎉 Поздравляем${n ? ', ' + n : ''}! Итоги квеста «30 дней»\n\nВыполнено: ${d} из ${TOTAL} (${pct(d)}%). Очки: ${pts}.\n\nТы выполнил(а) больше 85% заданий и переходишь на 2-й уровень квеста ZAYA. Задания второго уровня пришлёт команда ZAYA, следи за ботом. Спасибо за труд и дисциплину 🤍`
       + (crown ? `\n\n👑 Корона ZAYA — твоя! У тебя лучший результат среди всех моделей: ${d} из ${TOTAL}. Ты пример для всей команды.` : ''),
     catch: (n, d) => `📊 Итоги квеста «30 дней»${n ? ', ' + n : ''}\n\nВыполнено: ${d} из ${TOTAL} (${pct(d)}%).\n\nЧтобы перейти на 2-й уровень квеста, нужно выполнить не меньше 85% заданий: ${PASS} из ${TOTAL}. Осталось выполнить заданий: ${PASS - d}.\n\nПропущенные задания открыты: нажми «📌 Задание дня», бот покажет следующее невыполненное. Сделай его и нажми «✅ Выполнено». Можно и в кабинете на zaya.uz.\n\nКак только наберёшь ${PASS}, доступ ко 2-му уровню откроется автоматически. Мы верим в тебя 🤍`,
-    up: (n, d) => `🎉 ${n ? n + ', т' : 'Т'}ы выполнил(а) ${d} из ${TOTAL} заданий, это больше 85%! Доступ ко 2-му уровню квеста ZAYA открыт. Задания второго уровня пришлёт команда ZAYA, следи за ботом.`,
+    up: (n, d) => `🎉 ${n ? n + ', т' : 'Т'}ы выполнил(а) ${d} из ${TOTAL} заданий, это больше 85%! Доступ ко 2-му уровню квеста ZAYA открыт!`,
     wait: 'Ты на 2-м уровне квеста ZAYA. Задания второго уровня пришлёт команда ZAYA, мы напишем здесь.',
     head: (d, left) => `Пропущенное задание (день ${d}). До 2-го уровня осталось выполнить: ${left}.`,
+    tag: 'Уровень 2',
+    start: n => `🚀 ${n ? n + ', с' : 'С'}тартует 2-й уровень квеста ZAYA: ещё 30 дней.\n\nНедели: портфолио, камера и роль, личный бренд, готовность к проектам. Задания сложнее, чем в первом месяце, и ближе к настоящей работе. Каждое утро — новое задание; отмечай выполнение кнопкой «✅ Выполнено». Первое задание ниже 👇`,
+    fin: (n, d, pts) => `🏁 2-й уровень квеста ZAYA завершён${n ? ', ' + n : ''}!\nВыполнено заданий: ${d} из ${TOTAL}. Очки: ${pts}.\n\nСпасибо за работу. Напиши менеджеру в чат: обсудим твой следующий шаг.`,
+    prog: (day, done, pts, streak) => `Уровень 2 · день ${day} из ${TOTAL}\n⭐ ${pts} · 🔥 ${streak} · ✓ ${done}/${TOTAL}`,
   },
   uz: {
     pass: (n, d, pts, crown) => `🎉 Tabriklaymiz${n ? ', ' + n : ''}! «30 kun» kvesti natijalari\n\nBajarildi: ${d} / ${TOTAL} (${pct(d)}%). Ball: ${pts}.\n\nSen topshiriqlarning 85% dan ko‘pini bajarding va ZAYA kvestining 2-darajasiga o‘tasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, botni kuzatib bor. Mehnating va intizoming uchun rahmat 🤍`
       + (crown ? `\n\n👑 ZAYA toji — seniki! Barcha modellar orasida eng yaxshi natija seniki: ${d} / ${TOTAL}. Sen butun jamoa uchun namunasan.` : ''),
     catch: (n, d) => `📊 «30 kun» kvesti natijalari${n ? ', ' + n : ''}\n\nBajarildi: ${d} / ${TOTAL} (${pct(d)}%).\n\nKvestning 2-darajasiga o‘tish uchun topshiriqlarning kamida 85% ini bajarish kerak: ${TOTAL} tadan ${PASS} ta. Yana bajarish kerak: ${PASS - d} ta.\n\nO‘tkazib yuborilgan topshiriqlar ochiq: «📌 Kun topshirig‘i»ni bos, bot keyingi bajarilmaganini ko‘rsatadi. Uni bajar va «✅ Bajarildi»ni bos. zaya.uz kabinetida ham mumkin.\n\n${PASS} taga yetishing bilan 2-darajaga kirish avtomatik ochiladi. Biz senga ishonamiz 🤍`,
-    up: (n, d) => `🎉 ${n ? n + ', s' : 'S'}en ${TOTAL} tadan ${d} ta topshiriqni bajarding, bu 85% dan ko‘p! ZAYA kvestining 2-darajasiga kirish ochildi. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, botni kuzatib bor.`,
+    up: (n, d) => `🎉 ${n ? n + ', s' : 'S'}en ${TOTAL} tadan ${d} ta topshiriqni bajarding, bu 85% dan ko‘p! ZAYA kvestining 2-darajasiga kirish ochildi!`,
     wait: 'Sen ZAYA kvestining 2-darajasidasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, shu yerda xabar beramiz.',
     head: (d, left) => `O‘tkazib yuborilgan topshiriq (${d}-kun). 2-darajagacha yana bajarish kerak: ${left} ta.`,
+    tag: '2-daraja',
+    start: n => `🚀 ${n ? n + ', Z' : 'Z'}AYA kvestining 2-darajasi boshlanadi: yana 30 kun.\n\nHaftalar: portfolio, kamera va rol, shaxsiy brend, loyihalarga tayyorlik. Topshiriqlar birinchi oydagidan murakkabroq va haqiqiy ishga yaqinroq. Har kuni ertalab yangi topshiriq; bajarilganini «✅ Bajarildi» tugmasi bilan belgila. Birinchi topshiriq quyida 👇`,
+    fin: (n, d, pts) => `🏁 ZAYA kvestining 2-darajasi yakunlandi${n ? ', ' + n : ''}!\nBajarilgan topshiriqlar: ${d} / ${TOTAL}. Ball: ${pts}.\n\nMehnating uchun rahmat. Menejerga chatda yoz: keyingi qadamingni muhokama qilamiz.`,
+    prog: (day, done, pts, streak) => `2-daraja · ${day}-kun, jami ${TOTAL}\n⭐ ${pts} · 🔥 ${streak} · ✓ ${done}/${TOTAL}`,
   },
   en: {
     pass: (n, d, pts, crown) => `🎉 Congratulations${n ? ', ' + n : ''}! Results of the “30 days” quest\n\nDone: ${d} of ${TOTAL} (${pct(d)}%). Points: ${pts}.\n\nYou completed more than 85% of the tasks and move up to Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks, keep an eye on the bot. Thank you for your work and discipline 🤍`
       + (crown ? `\n\n👑 The ZAYA crown is yours! You have the best result of all the models: ${d} of ${TOTAL}. You are an example for the whole team.` : ''),
     catch: (n, d) => `📊 Results of the “30 days” quest${n ? ', ' + n : ''}\n\nDone: ${d} of ${TOTAL} (${pct(d)}%).\n\nTo move up to Level 2 of the quest, you need at least 85% of the tasks: ${PASS} of ${TOTAL}. Tasks left to do: ${PASS - d}.\n\nThe missed tasks are open: press “📌 Task of the day” and the bot will show the next one you have not done. Do it and press “✅ Done”. You can also do it in the cabinet at zaya.uz.\n\nAs soon as you reach ${PASS}, Level 2 opens automatically. We believe in you 🤍`,
-    up: (n, d) => `🎉 ${n ? n + ', y' : 'Y'}ou have done ${d} of ${TOTAL} tasks, that is more than 85%! Level 2 of the ZAYA quest is open. The ZAYA team will send the Level 2 tasks, keep an eye on the bot.`,
+    up: (n, d) => `🎉 ${n ? n + ', y' : 'Y'}ou have done ${d} of ${TOTAL} tasks, that is more than 85%! Level 2 of the ZAYA quest is open!`,
     wait: 'You are on Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks, we will write here.',
     head: (d, left) => `Missed task (day ${d}). Left to do before Level 2: ${left}.`,
+    tag: 'Level 2',
+    start: n => `🚀 ${n ? n + ', l' : 'L'}evel 2 of the ZAYA quest starts: 30 more days.\n\nThe weeks: portfolio, camera and role, personal brand, ready for projects. The tasks are harder than in the first month and closer to real work. A new task every morning; mark it with the “✅ Done” button. The first task is below 👇`,
+    fin: (n, d, pts) => `🏁 Level 2 of the ZAYA quest is complete${n ? ', ' + n : ''}!\nTasks done: ${d} of ${TOTAL}. Points: ${pts}.\n\nThank you for your work. Write to the manager in the chat: we will discuss your next step.`,
+    prog: (day, done, pts, streak) => `Level 2 · day ${day} of ${TOTAL}\n⭐ ${pts} · 🔥 ${streak} · ✓ ${done}/${TOTAL}`,
   },
 };
 export const lv2 = lang => LV2[normLang(lang)];

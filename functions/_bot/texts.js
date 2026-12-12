@@ -30,9 +30,10 @@ export function menuKeyboard(lang, st = {}) {
   return { keyboard: rows.map(r => r.map(text => ({ text }))), resize_keyboard: true, is_persistent: true };
 }
 export const langKeyboard = () => ({ keyboard: [Object.keys(LANG_BTN).map(text => ({ text }))], resize_keyboard: true, one_time_keyboard: true });
-export const doneButton = (lang, day, done) => ({ inline_keyboard: [[done
-  ? { text: BTN[norm(lang)].undo, callback_data: 'u:' + day }
-  : { text: BTN[norm(lang)].done, callback_data: 'd:' + day }]] });
+/* level 1: d:/u:<day>, level 2: e:/v:<day> */
+export const doneButton = (lang, day, done, stage = 1) => ({ inline_keyboard: [[done
+  ? { text: BTN[norm(lang)].undo, callback_data: (stage === 2 ? 'v:' : 'u:') + day }
+  : { text: BTN[norm(lang)].done, callback_data: (stage === 2 ? 'e:' : 'd:') + day }]] });
 
 export const BT = {
   ru: {
