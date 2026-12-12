@@ -1225,6 +1225,15 @@ const firstNameOf = full => (profileOf({ name: full, profile: {} }, {}).name) ||
 async function questTickKey(req, env) {
   if (!env.QUEST_KEY || !same(req.headers.get('x-quest-key') || '', env.QUEST_KEY)) return fail(403, 'forbidden');
   const slot = new URL(req.url).searchParams.get('slot') || 'morning';
+  if (slot === 'ownernote') {   // a reminder for the owner only (text in the JSON body), sent to the owner's bot chat
+    const d = await body(req, 5000), text = clip(d.text, 3000);
+    if (!text) return fail(400, 'no text');
+    const owners = String(env.OWNER_PHONES || '').split(/[,\s]+/).map(normPhone).filter(Boolean);
+    const rows = ((await env.DB.prepare("SELECT phone,tg_chat FROM users WHERE role='owner' AND tg_chat IS NOT NULL").all()).results || []).filter(r => owners.includes(r.phone));
+    let sent = 0;
+    for (const r of rows) { const res = await say(env, r.tg_chat, '⏰ Напоминание\n\n' + text); if (res && res.ok) sent++; }
+    return json({ ok: true, slot, owners: rows.length, sent });
+  }
   if (slot === 'copyowner') return json({ ok: true, slot, ...(await copyToOwner(env)) });
   if (slot === 'consent2') { const sp = new URL(req.url).searchParams; return json({ ok: true, slot, ...(await consentSend(env, sp.get('dry') === '1', sp.get('again') === '1')) }); }
   if (slot === 'level2start') return json({ ok: true, slot, ...(await l2Launch(env, new URL(req.url).searchParams.get('dry') === '1')) });
