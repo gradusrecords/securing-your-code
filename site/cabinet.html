@@ -200,6 +200,9 @@ const I={
   qStop:["Остановить задания","Topshiriqlarni to‘xtatish","Pause the tasks"],qGo:["Продолжить квест","Kvestni davom ettirish","Resume the quest"],
   qPaused:["Задания на паузе: утренние сообщения не приходят.","Topshiriqlar to‘xtatilgan: ertalabki xabarlar kelmaydi.","Tasks are paused: no morning messages."],
   qFin:["Квест завершён! Напишите менеджеру во вкладке «Чат».","Kvest yakunlandi! «Chat» bo‘limida menejerga yozing.","The quest is finished! Write to the manager in the “Chat” tab."],
+  qLv2:["🎉 Ты на 2-м уровне квеста ZAYA. Задания второго уровня пришлёт команда ZAYA.","🎉 Sen ZAYA kvestining 2-darajasidasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi.","🎉 You are on Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks."],
+  qLv1:["Квест завершён. Для 2-го уровня нужно выполнить 85% заданий. Отметь пропущенные дни ниже. Осталось: ","Kvest yakunlandi. 2-daraja uchun topshiriqlarning 85% ini bajarish kerak. Quyida o‘tkazib yuborilgan kunlarni belgila. Qoldi: ","The quest is over. Level 2 needs 85% of the tasks. Mark the missed days below. Left: "],
+  qCrown:["👑 Корона ZAYA: лучший результат сезона","👑 ZAYA toji: mavsumning eng yaxshi natijasi","👑 The ZAYA crown: the best result of the season"],
   qNone:["Квест пока доступен моделям из каталога агентства.","Kvest hozircha agentlik katalogidagi modellar uchun.","The quest is currently open to the models of the agency catalog."],
   fOthers:["Остальные заявки","Boshqa arizalar","Other applications"],
   qTg:["Задания приходят и в Telegram каждое утро в 09:00. Остановить: /stop","Topshiriqlar har kuni ertalab 09:00 da Telegram’ga ham keladi. To‘xtatish: /stop","Tasks also arrive in Telegram every morning at 09:00. Stop: /stop"],
@@ -610,14 +613,14 @@ async function viewQuest(){
         x.done?h("button",{class:"btn",type:"button",onclick:()=>go(true)},t("qUndo")):h("button",{class:"btn fill",type:"button",onclick:()=>go(false)},t("qDone")),
         !x.done&&x.day<q.day?h("span",{class:"note"},t("qCatch")):null),msg);
     const stopBtn=h("button",{class:"btn sm",type:"button",onclick:async()=>{const rr=await api("POST","quest/"+(q.status==="on"?"stop":"start"));if(rr.data.ok){q.status=rr.data.status;draw()}}},q.status==="on"?t("qStop"):t("qGo"));
-    wrap.append(h("div",{class:"card"},h("h2",{class:"t"},t("qTitle")),stats(),dots,q.finished?h("p",{class:"msg ok"},t("qFin")):null,null),
+    wrap.append(h("div",{class:"card"},h("h2",{class:"t"},t("qTitle")),stats(),dots,q.crown?h("p",{class:"msg ok"},t("qCrown")):null,q.finished?h("p",{class:"msg ok"},q.stage>=2||!q.pass?t(q.pass?"qLv2":"qFin"):t("qLv1")+Math.max(0,q.pass-q.progress.doneCount)):null),
       card,
       h("p",{class:"note",style:"margin-top:14px"},"⭐ "+t("qRules")),
       q.rules?h("details",{class:"card",style:"margin-top:14px"},h("summary",null,t("qRulesT")),
         q.rules.blocks.map(b=>h("div",{style:"margin-bottom:14px"},h("div",{class:"sub"},b.h),h("p",{style:"margin:6px 0 0;color:#D9D2C4;font-size:14px;line-height:1.6"},b.t))),
         h("div",{class:"sub",style:"margin-top:8px"},t("qMeaning")),
         h("ul",{style:"margin:8px 0 0;padding-left:18px;color:#D9D2C4;font-size:14px;line-height:1.7"},q.rules.meaning.map((m,i)=>h("li",null,t("lv"+i)+": "+m)))):null,
-      h("div",{class:"row",style:"margin-top:18px"},stopBtn,h("span",{class:"note"},q.status==="on"?t("qTg"):t("qPaused"))));
+      q.status==="done"?null:h("div",{class:"row",style:"margin-top:18px"},stopBtn,h("span",{class:"note"},q.status==="on"?t("qTg"):t("qPaused"))));
   };
   draw();return wrap;
 }

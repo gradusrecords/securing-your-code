@@ -385,3 +385,36 @@ export function dayNumber(startYmd, nowYmd = todayYmd()) {
   const a = Date.parse(startYmd + 'T00:00:00Z'), b = Date.parse(nowYmd + 'T00:00:00Z');
   return Math.floor((b - a) / 86400e3) + 1;
 }
+
+/* ---------- after the 30 days: level 2 of the quest (decision of the owner, 12.12.2026) ----------
+   85% of the tasks (26 of 30) opens level 2. Below that, the missed tasks stay open: once 26 are done, level 2 opens automatically.
+   The best result of the season gets the ZAYA crown. Level 2 tasks are not written yet: the team will send them. */
+export const PASS = Math.ceil(TOTAL * 0.85);
+const pct = d => Math.round(d / TOTAL * 100);
+const LV2 = {
+  ru: {
+    pass: (n, d, pts, crown) => `🎉 Поздравляем${n ? ', ' + n : ''}! Итоги квеста «30 дней»\n\nВыполнено: ${d} из ${TOTAL} (${pct(d)}%). Очки: ${pts}.\n\nТы выполнил(а) больше 85% заданий и переходишь на 2-й уровень квеста ZAYA. Задания второго уровня пришлёт команда ZAYA, следи за ботом. Спасибо за труд и дисциплину 🤍`
+      + (crown ? `\n\n👑 Корона ZAYA — твоя! У тебя лучший результат среди всех моделей: ${d} из ${TOTAL}. Ты пример для всей команды.` : ''),
+    catch: (n, d) => `📊 Итоги квеста «30 дней»${n ? ', ' + n : ''}\n\nВыполнено: ${d} из ${TOTAL} (${pct(d)}%).\n\nЧтобы перейти на 2-й уровень квеста, нужно выполнить не меньше 85% заданий: ${PASS} из ${TOTAL}. Осталось выполнить заданий: ${PASS - d}.\n\nПропущенные задания открыты: нажми «📌 Задание дня», бот покажет следующее невыполненное. Сделай его и нажми «✅ Выполнено». Можно и в кабинете на zaya.uz.\n\nКак только наберёшь ${PASS}, доступ ко 2-му уровню откроется автоматически. Мы верим в тебя 🤍`,
+    up: (n, d) => `🎉 ${n ? n + ', т' : 'Т'}ы выполнил(а) ${d} из ${TOTAL} заданий, это больше 85%! Доступ ко 2-му уровню квеста ZAYA открыт. Задания второго уровня пришлёт команда ZAYA, следи за ботом.`,
+    wait: 'Ты на 2-м уровне квеста ZAYA. Задания второго уровня пришлёт команда ZAYA, мы напишем здесь.',
+    head: (d, left) => `Пропущенное задание (день ${d}). До 2-го уровня осталось выполнить: ${left}.`,
+  },
+  uz: {
+    pass: (n, d, pts, crown) => `🎉 Tabriklaymiz${n ? ', ' + n : ''}! «30 kun» kvesti natijalari\n\nBajarildi: ${d} / ${TOTAL} (${pct(d)}%). Ball: ${pts}.\n\nSen topshiriqlarning 85% dan ko‘pini bajarding va ZAYA kvestining 2-darajasiga o‘tasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, botni kuzatib bor. Mehnating va intizoming uchun rahmat 🤍`
+      + (crown ? `\n\n👑 ZAYA toji — seniki! Barcha modellar orasida eng yaxshi natija seniki: ${d} / ${TOTAL}. Sen butun jamoa uchun namunasan.` : ''),
+    catch: (n, d) => `📊 «30 kun» kvesti natijalari${n ? ', ' + n : ''}\n\nBajarildi: ${d} / ${TOTAL} (${pct(d)}%).\n\nKvestning 2-darajasiga o‘tish uchun topshiriqlarning kamida 85% ini bajarish kerak: ${TOTAL} tadan ${PASS} ta. Yana bajarish kerak: ${PASS - d} ta.\n\nO‘tkazib yuborilgan topshiriqlar ochiq: «📌 Kun topshirig‘i»ni bos, bot keyingi bajarilmaganini ko‘rsatadi. Uni bajar va «✅ Bajarildi»ni bos. zaya.uz kabinetida ham mumkin.\n\n${PASS} taga yetishing bilan 2-darajaga kirish avtomatik ochiladi. Biz senga ishonamiz 🤍`,
+    up: (n, d) => `🎉 ${n ? n + ', s' : 'S'}en ${TOTAL} tadan ${d} ta topshiriqni bajarding, bu 85% dan ko‘p! ZAYA kvestining 2-darajasiga kirish ochildi. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, botni kuzatib bor.`,
+    wait: 'Sen ZAYA kvestining 2-darajasidasan. Ikkinchi daraja topshiriqlarini ZAYA jamoasi yuboradi, shu yerda xabar beramiz.',
+    head: (d, left) => `O‘tkazib yuborilgan topshiriq (${d}-kun). 2-darajagacha yana bajarish kerak: ${left} ta.`,
+  },
+  en: {
+    pass: (n, d, pts, crown) => `🎉 Congratulations${n ? ', ' + n : ''}! Results of the “30 days” quest\n\nDone: ${d} of ${TOTAL} (${pct(d)}%). Points: ${pts}.\n\nYou completed more than 85% of the tasks and move up to Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks, keep an eye on the bot. Thank you for your work and discipline 🤍`
+      + (crown ? `\n\n👑 The ZAYA crown is yours! You have the best result of all the models: ${d} of ${TOTAL}. You are an example for the whole team.` : ''),
+    catch: (n, d) => `📊 Results of the “30 days” quest${n ? ', ' + n : ''}\n\nDone: ${d} of ${TOTAL} (${pct(d)}%).\n\nTo move up to Level 2 of the quest, you need at least 85% of the tasks: ${PASS} of ${TOTAL}. Tasks left to do: ${PASS - d}.\n\nThe missed tasks are open: press “📌 Task of the day” and the bot will show the next one you have not done. Do it and press “✅ Done”. You can also do it in the cabinet at zaya.uz.\n\nAs soon as you reach ${PASS}, Level 2 opens automatically. We believe in you 🤍`,
+    up: (n, d) => `🎉 ${n ? n + ', y' : 'Y'}ou have done ${d} of ${TOTAL} tasks, that is more than 85%! Level 2 of the ZAYA quest is open. The ZAYA team will send the Level 2 tasks, keep an eye on the bot.`,
+    wait: 'You are on Level 2 of the ZAYA quest. The ZAYA team will send the Level 2 tasks, we will write here.',
+    head: (d, left) => `Missed task (day ${d}). Left to do before Level 2: ${left}.`,
+  },
+};
+export const lv2 = lang => LV2[normLang(lang)];
