@@ -122,7 +122,7 @@
 - Мини-плеер `#mp` (слева внизу, появляется после интро; по умолчанию свёрнут в золотой кружок `#mpmini`, раскрывается и сворачивается «джином» — анимации `gIn`/`gOut`, состояние в `zaya-mp`, кнопка «–» сворачивает): кнопка play/pause, «Сейчас играет» с эквалайзером, название «Maryam — Faqat sen», полоса перемотки и время; подписи RU/UZ/EN; прячется при открытой форме и панели каталога; название и кнопки управления дублируются в системном медиаплеере (`mediaSession`). Работает вместе с кнопкой-эквалайзером в шапке (общее состояние).
 
 ## Контакты на сайте
-- Telegram @zaya_booking, e-mail info@zaya.uz (почта ещё настраивается через Zoho).
+- Telegram @zaya_booking, e-mail info@zaya.uz (почта для бизнеса Mail.ru: MX `emx.mail.ru`, SPF `redirect=_spf.mail.ru`, DKIM `mailru._domainkey` — записи в DNS Cloudflare есть и проверены 12.12.2026; DMARC пока нет).
 
 ## Мобильное приложение ZAYA (объединено в этот репозиторий)
 - Из ветки `claude/tender-babbage-gsxtk5` (сессия «Приложение для моделей и бизнесменов») влиты папки: `mobile/` (Expo/React Native, iPhone и Android), `admin/` (веб-админка суперадмина, React + Vite), `supabase/` (миграции, тесты, push-функция), `scripts/` (установщик iOS), `ZAYA-iOS-Install.*`, `ZAYA-README.*` и `docs/`. Это отдельный продукт на Supabase: модель (анкета, ежедневные задания, очки, ранги, значки, серия), бизнесмен (заказ по брифу, выбор подтвердивших моделей, 3D-каталог), суперадмин; модели и бизнесмены не видят друг друга, посредник — менеджер. Подробнее — `ZAYA-README.md`.
@@ -142,6 +142,6 @@
 ## Публикация на zaya.uz
 - Домен куплен на Ahost (ahost.uz). План: Cloudflare Pages, репозиторий `gradusrecords/securing-your-code`, ветка для публикации — как решит заказчик, **корень публикации (Build output directory) = `site`**, команда сборки пустая. NS-серверы домена у Ahost меняются на выданные Cloudflare; custom domains: `zaya.uz` и `www.zaya.uz` (www → редирект на zaya.uz).
 - В `site/`: `404.html`, `robots.txt`, `sitemap.xml`, `_headers` (кэш фото/музыки, базовые заголовки), иконки (`favicon-32.png`, `apple-touch-icon.png`), превью для ссылок `og.png` (1200×630), canonical и Open Graph в `index.html`.
-- Почта info@zaya.uz (Zoho): MX/SPF/DKIM записи добавляются в DNS Cloudflare.
+- Почта info@zaya.uz — Mail.ru для бизнеса (не Zoho): MX, SPF, DKIM и проверочная запись `mailru-domain` в DNS Cloudflare есть (12.12.2026).
 - После запуска проверить на реальном домене: формы (Apps Script), курс ЦБ (`cbu.uz`), музыка, каталог.
 - Служебный код чужого проекта (Juice Shop) в корне репозитория на публикацию не попадает — публикуется только `site/`.
