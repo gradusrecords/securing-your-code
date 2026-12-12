@@ -18,7 +18,7 @@ import { PRODUCTS, PAY_SCHEMA, providers, payLink, productName, handlePayme, han
 
 const enc = new TextEncoder();
 const NOW = () => Math.floor(Date.now() / 1000);
-const BUILD = '2026-12-12-quest-level2-tasks';
+const BUILD = '2026-12-12-level2-consent';
 /* the marketing sales assistant is switched off (15.11.2026: zaya.uz is only ZAYA Models and ZAYA Academy); the code stays for a future Academy assistant */
 const SALES_ON = false;   // change it with every deploy that matters: GET /api/health shows what is live
 const DEFAULT_FORM_URL = 'https://script.google.com/macros/s/AKfycbxxezmfOLH33McpeAim-GdP__7HaZnNHBh1BCWQGijX5xH6vYeNofXUeYBk-QOhHniTrQ/exec';
@@ -39,6 +39,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS quest_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, day INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, sent_at INTEGER NOT NULL, ok INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS sales_chats(id TEXT PRIMARY KEY, channel TEXT NOT NULL, msgs TEXT NOT NULL DEFAULT '[]', leads INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS quest_log(user_id INTEGER NOT NULL, day INTEGER NOT NULL, done_at INTEGER NOT NULL, note TEXT, PRIMARY KEY(user_id, day))`,
+  `CREATE TABLE IF NOT EXISTS consents(user_id INTEGER NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user_id, kind))`,
   `CREATE TABLE IF NOT EXISTS quest2_log(user_id INTEGER NOT NULL, day INTEGER NOT NULL, done_at INTEGER NOT NULL, note TEXT, PRIMARY KEY(user_id, day))`,
 ];
 let schemaReady = false;
@@ -609,6 +610,7 @@ async function botCallback(env, cq) {
   const ans = text => tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: text || undefined });
   const mt = String(cq && cq.data || '').match(/^([duev]):(\d{1,2})$/);
   const user = chat && cq.from ? await env.DB.prepare('SELECT * FROM users WHERE tg_chat=? AND tg_id=?').bind(chat, String(cq.from.id)).first() : null;
+  if (user && !isStaff(user) && cq.data === 'c:l2') { await consentL2(env, user, chat, ans, cq); return; }
   if (!user || !mt || isStaff(user)) { await ans(); return; }
   if (!(await hit(env, 'botcb:' + user.id, 120, 3600))) { await ans(); return; }
   const lang = await botLang(env, user), B = bt(lang), undo = mt[1] === 'u' || mt[1] === 'v', n = +mt[2], stage = 'ev'.includes(mt[1]) ? 2 : 1;
@@ -636,7 +638,7 @@ async function staffSend(env, staff, uid, text) {
 }
 /* what the assistant may know: quest by model, applications, unread messages. No phone numbers. */
 async function staffSnapshot(env) {
-  const quest = questRowsOut(env, await questRowsRaw(env)).map(m => ({ id: m.id, name: m.name, codes: m.codes, lang: m.lang, day: m.day, done: m.doneCount, missedPast: Math.max(0, m.day - 1 - m.doneDays.filter(d => d < m.day).length), doneToday: m.doneDays.includes(m.day), points: m.points, level: m.level, streak: m.streak, daysSinceLastDone: m.daysSinceDone, paused: m.status !== 'on', wroteToManager: m.chatMsgs, botConnected: m.tgChat, questLevel: m.questLevel, zayaCrown: m.crown, leftToLevel2: m.leftToLevel2, level2: m.level2 && { day: m.level2.day, done: m.level2.doneCount, doneToday: m.level2.doneToday, points: m.level2.points, streak: m.level2.streak } }));
+  const quest = questRowsOut(env, await questRowsRaw(env)).map(m => ({ id: m.id, name: m.name, codes: m.codes, lang: m.lang, day: m.day, done: m.doneCount, missedPast: Math.max(0, m.day - 1 - m.doneDays.filter(d => d < m.day).length), doneToday: m.doneDays.includes(m.day), points: m.points, level: m.level, streak: m.streak, daysSinceLastDone: m.daysSinceDone, paused: m.status !== 'on', wroteToManager: m.chatMsgs, botConnected: m.tgChat, questLevel: m.questLevel, zayaCrown: m.crown, leftToLevel2: m.leftToLevel2, level2: m.level2 && { consentConfirmed: !!m.level2.consent, day: m.level2.day, done: m.level2.doneCount, doneToday: m.level2.doneToday, points: m.level2.points, streak: m.level2.streak } }));
   const known = new Set(quest.flatMap(m => String(m.codes || '').split(',').map(c => c.trim().toUpperCase())));
   const apps = (await env.DB.prepare("SELECT a.id,a.kind,a.status,a.name,a.code,a.created_at,a.payload,(SELECT id FROM users u WHERE u.phone=a.phone) uid FROM apps a ORDER BY a.id DESC LIMIT 40").all()).results || [];
   const counts = (await env.DB.prepare('SELECT kind,status,COUNT(*) c FROM apps GROUP BY kind,status').all()).results || [];
@@ -955,6 +957,7 @@ async function questReport(req, env) {
 }
 const questRowsRaw = async env => (await env.DB.prepare(`SELECT u.id,u.name,u.tg_chat,u.last_seen,q.start,q.status,q.lang,q.created_at qcreated,q.stage,q.crown,q.s2_start,
       (SELECT group_concat(day) FROM quest2_log l WHERE l.user_id=u.id) done2,
+      (SELECT at FROM consents c WHERE c.user_id=u.id AND c.kind='l2') consent2,
       (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes,
       (SELECT group_concat(day) FROM quest_log l WHERE l.user_id=u.id) done,
       (SELECT MAX(done_at) FROM quest_log l WHERE l.user_id=u.id) last_done,
@@ -967,7 +970,7 @@ function questRowsOut(env, rows) {
     const st = progressOf(done, day);
     return { id: r.id, lang: r.lang || 'ru', name: r.name || '#' + r.id, codes: r.codes, startedDay: r.start, day, status: r.status, doneDays: done, doneCount: st.doneCount, missed: day - done.filter(d => d <= day).length, points: st.points, level: st.level, streak: st.streak,
       lastDone: r.last_done ? new Date(r.last_done * 1000).toISOString() : null, daysSinceDone: r.last_done ? Math.floor((NOW() - r.last_done) / 86400) : null, lastSeen: r.last_seen ? new Date(r.last_seen * 1000).toISOString() : null, chatMsgs: r.chat_msgs, tgChat: !!r.tg_chat, questLevel: r.stage || 1, crown: !!r.crown, leftToLevel2: (r.stage || 1) >= 2 ? 0 : Math.max(0, PASS - done.length),
-      level2: r.s2_start ? (d2 => { const day2 = Math.min(Math.max(dayNumber(r.s2_start), 1), TOTAL), p2 = progressOf(d2, day2); return { started: r.s2_start, day: day2, doneDays: d2, doneCount: p2.doneCount, points: p2.points, streak: p2.streak, doneToday: d2.includes(day2) }; })(String(r.done2 || '').split(',').filter(Boolean).map(Number).sort((x, y) => x - y)) : null };
+      level2: r.s2_start ? (d2 => { const day2 = Math.min(Math.max(dayNumber(r.s2_start), 1), TOTAL), p2 = progressOf(d2, day2); return { started: r.s2_start, consent: r.consent2 ? new Date(r.consent2 * 1000).toISOString() : null, day: day2, doneDays: d2, doneCount: p2.doneCount, points: p2.points, streak: p2.streak, doneToday: d2.includes(day2) }; })(String(r.done2 || '').split(',').filter(Boolean).map(Number).sort((x, y) => x - y)) : null };
   }).sort((x, y) => y.points - x.points);
 }
 /* sends today's task to everybody who has not got it yet; called every morning by the GitHub Action (and by a manager button) */
@@ -1080,8 +1083,42 @@ async function l2Start(env, user, q) {
   if (!up.meta || up.meta.changes !== 1) return false;
   q.s2_start = todayYmd(); q.s2_sent = 1;
   const pf = await questSubject(env, user), lang = normLang(q.lang);
+  if (pf && user.tg_chat) await consentAsk(env, user, lang);
   if (pf && user.tg_chat) await questSay(env, user.id, user.tg_chat, 1, 'l2start', lv2(lang).start(pf.name) + '\n\n' + taskText(taskFor(1, pf, lang, 2), pf, { lang }), { reply_markup: doneButton(lang, 1, false, 2) });
   return true;
+}
+/* level 2 consent: the rules with a button; the answer is kept in consents and reported to the team */
+const consentButton = lang => ({ inline_keyboard: [[{ text: lv2(lang).btn, callback_data: 'c:l2' }]] });
+async function consentAsk(env, user, lang) {
+  if (!user.tg_chat) return null;
+  return questSay(env, user.id, user.tg_chat, 0, 'consent:l2', lv2(lang).ask(firstNameOf(user.name)), { reply_markup: consentButton(lang) });
+}
+async function consentL2(env, user, chat, ans, cq) {
+  const q = await env.DB.prepare('SELECT lang,s2_start FROM quest WHERE user_id=?').bind(user.id).first();
+  const lang = normLang(q && q.lang);
+  if (!q || !q.s2_start) { await ans(); return; }
+  const r = await env.DB.prepare('INSERT OR IGNORE INTO consents(user_id,kind,at) VALUES(?,?,?)').bind(user.id, 'l2', NOW()).run();
+  const fresh = r.meta && r.meta.changes === 1;
+  await ans(fresh ? '✓' : lv2(lang).already);
+  if (cq && cq.message) await tg(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (!fresh) return;
+  await say(env, chat, lv2(lang).okMsg);
+  await notifyManagers(env, `✅ ${user.name || '#' + user.id} ознакомился(лась) с правилами 2-го уровня квеста и подтвердил(а) согласие.`);
+}
+/* sends the consent request to everybody on level 2 who has not confirmed and has not been asked yet (?dry=1 lists them; ?again=1 asks again those who did not answer) */
+async function consentSend(env, dry, again) {
+  const rows = (await env.DB.prepare(`SELECT u.*,q.lang qlang,
+      (SELECT group_concat(code) FROM apps a WHERE a.phone=u.phone AND a.kind='apply') codes,
+      (SELECT at FROM consents c WHERE c.user_id=u.id AND c.kind='l2') agreed,
+      (SELECT COUNT(*) FROM quest_msgs m WHERE m.user_id=u.id AND m.kind='consent:l2' AND m.ok=1) asked
+    FROM quest q JOIN users u ON u.id=q.user_id WHERE q.s2_start IS NOT NULL`).all()).results || [];
+  const out = [];
+  for (const r of rows.filter(x => inRoster(env, x.codes))) {
+    const item = { id: r.id, name: r.name, agreed: r.agreed ? new Date(r.agreed * 1000).toISOString() : null, asked: r.asked > 0, bot: !!r.tg_chat };
+    if (!dry && !r.agreed && r.tg_chat && (!r.asked || again)) { const res = await consentAsk(env, r, normLang(r.qlang)); item.sent = !!(res && res.ok); }
+    out.push(item);
+  }
+  return { models: out };
 }
 /* the launch of level 2 for everybody who has already reached it (POST /api/quest/tick?slot=level2start, ?dry=1 only lists them) */
 async function l2Launch(env, dry) {
@@ -1171,6 +1208,7 @@ const firstNameOf = full => (profileOf({ name: full, profile: {} }, {}).name) ||
 async function questTickKey(req, env) {
   if (!env.QUEST_KEY || !same(req.headers.get('x-quest-key') || '', env.QUEST_KEY)) return fail(403, 'forbidden');
   const slot = new URL(req.url).searchParams.get('slot') || 'morning';
+  if (slot === 'consent2') { const sp = new URL(req.url).searchParams; return json({ ok: true, slot, ...(await consentSend(env, sp.get('dry') === '1', sp.get('again') === '1')) }); }
   if (slot === 'level2start') return json({ ok: true, slot, ...(await l2Launch(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot === 'season1') return json({ ok: true, slot, ...(await questSeason(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot !== 'morning' && !['lounge', 'nudge', 'night', 'result'].includes(slot)) return fail(400, 'bad slot');
