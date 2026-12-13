@@ -18,7 +18,7 @@ import { PRODUCTS, PAY_SCHEMA, providers, payLink, productName, handlePayme, han
 
 const enc = new TextEncoder();
 const NOW = () => Math.floor(Date.now() / 1000);
-const BUILD = '2026-12-12-level2-consent';
+const BUILD = '2026-12-13-morning-window';
 /* the marketing sales assistant is switched off (15.11.2026: zaya.uz is only ZAYA Models and ZAYA Academy); the code stays for a future Academy assistant */
 const SALES_ON = false;   // change it with every deploy that matters: GET /api/health shows what is live
 const DEFAULT_FORM_URL = 'https://script.google.com/macros/s/AKfycbxxezmfOLH33McpeAim-GdP__7HaZnNHBh1BCWQGijX5xH6vYeNofXUeYBk-QOhHniTrQ/exec';
@@ -1245,7 +1245,11 @@ async function questTickKey(req, env) {
   if (slot === 'level2start') return json({ ok: true, slot, ...(await l2Launch(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot === 'season1') return json({ ok: true, slot, ...(await questSeason(env, new URL(req.url).searchParams.get('dry') === '1')) });
   if (slot !== 'morning' && !['lounge', 'nudge', 'night', 'result'].includes(slot)) return fail(400, 'bad slot');
-  if (slot === 'morning') return json({ ok: true, slot, ...(await questTick(env)) });
+  if (slot === 'morning') {   // GitHub can start a schedule hours late: a "good morning" at midnight or at lunch is worse than none (the 09:12 backup run sends it)
+    const h = new Date(Date.now() + 5 * 3600e3).getUTCHours(), w = SLOT_HOURS.morning;
+    if ((h < w[0] || h >= w[1]) && !env.SLOT_ANYTIME) return json({ ok: true, slot, sent: 0, remaining: 0, skipped: 'outside the time window' });
+    return json({ ok: true, slot, ...(await questTick(env)) });
+  }
   const a = await questSlot(env, slot), b = slot === 'result' || a.skipped ? { sent: 0, remaining: 0 } : await l2Slot(env, slot);
   return json({ ok: true, slot, ...a, sent: a.sent + b.sent, remaining: a.remaining + b.remaining });
 }
@@ -1280,7 +1284,7 @@ async function questStatus(req, env) {
 }
 /* the other three messages of the day: lounge (13:00), nudge or compliment (14:00), night (22:00); each is sent once per person per quest day */
 /* local (Tashkent) hours in which each message makes sense; a delayed run outside the window sends nothing (a "lunch lounge" at 21:00 would be odd) */
-const SLOT_HOURS = { lounge: [13, 15], nudge: [14, 17], night: [21, 24] };
+const SLOT_HOURS = { morning: [7, 12], lounge: [13, 15], nudge: [14, 17], night: [21, 24] };
 async function questSlot(env, slot, limit = 20) {
   const hour = new Date(Date.now() + 5 * 3600e3).getUTCHours(), w = SLOT_HOURS[slot];
   if (w && (hour < w[0] || hour >= w[1]) && !env.SLOT_ANYTIME) return { sent: 0, remaining: 0, skipped: 'outside the time window' };
