@@ -122,7 +122,7 @@
 - Мини-плеер `#mp` (слева внизу, появляется после интро; по умолчанию свёрнут в золотой кружок `#mpmini`, раскрывается и сворачивается «джином» — анимации `gIn`/`gOut`, состояние в `zaya-mp`, кнопка «–» сворачивает): кнопка play/pause, «Сейчас играет» с эквалайзером, название «Maryam — Faqat sen», полоса перемотки и время; подписи RU/UZ/EN; прячется при открытой форме и панели каталога; название и кнопки управления дублируются в системном медиаплеере (`mediaSession`). Работает вместе с кнопкой-эквалайзером в шапке (общее состояние).
 
 ## Контакты на сайте
-- Telegram @zaya_booking, e-mail info@zaya.uz (почта для бизнеса Mail.ru: MX `emx.mail.ru`, SPF `redirect=_spf.mail.ru`, DKIM `mailru._domainkey` — записи в DNS Cloudflare есть и проверены 12.12.2026; DMARC пока нет).
+- Telegram @zaya_booking, e-mail info@zaya.uz (почта для бизнеса Mail.ru: MX `emx.mail.ru`, SPF `redirect=_spf.mail.ru`, DKIM `mailru._domainkey`, DMARC `v=DMARC1; p=none; rua=mailto:info@zaya.uz` — все записи в DNS Cloudflare есть, проверены 13.12.2026).
 
 ## Мобильное приложение ZAYA (объединено в этот репозиторий)
 - Из ветки `claude/tender-babbage-gsxtk5` (сессия «Приложение для моделей и бизнесменов») влиты папки: `mobile/` (Expo/React Native, iPhone и Android), `admin/` (веб-админка суперадмина, React + Vite), `supabase/` (миграции, тесты, push-функция), `scripts/` (установщик iOS), `ZAYA-iOS-Install.*`, `ZAYA-README.*` и `docs/`. Это отдельный продукт на Supabase: модель (анкета, ежедневные задания, очки, ранги, значки, серия), бизнесмен (заказ по брифу, выбор подтвердивших моделей, 3D-каталог), суперадмин; модели и бизнесмены не видят друг друга, посредник — менеджер. Подробнее — `ZAYA-README.md`.
