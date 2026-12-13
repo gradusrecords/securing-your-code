@@ -197,6 +197,12 @@ export async function onRequest(ctx) {
 
     if (path === 'quest/tick' && method === 'POST') return questTickKey(req, env);
     if (path === 'quest/status' && method === 'GET') return questStatus(req, env);
+    if (path === 'quest/msgs' && method === 'GET') {   // the delivery log of one person (QUEST_KEY): when each message went out
+      if (!env.QUEST_KEY || !same(req.headers.get('x-quest-key') || '', env.QUEST_KEY)) return fail(403, 'forbidden');
+      const uid = +url.searchParams.get('user'), since = +url.searchParams.get('since') || NOW() - 3 * 86400;
+      const rows = (await env.DB.prepare('SELECT day,kind,sent_at,ok,substr(body,1,90) b FROM quest_msgs WHERE user_id=? AND sent_at>=? ORDER BY sent_at').bind(uid, since).all()).results || [];
+      return json({ ok: true, items: rows.map(r => ({ ...r, tashkent: new Date((r.sent_at + 5 * 3600) * 1000).toISOString().slice(0, 16).replace('T', ' ') })) });
+    }
     if (path === 'quest/report' && method === 'GET') return questReport(req, env);
 
     const user = await me(req, env);
